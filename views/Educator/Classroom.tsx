@@ -1,14 +1,24 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../store';
 import { Plus, BarChart3, Edit3, X, MessageCircle } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { db } from '../../firebase';
+import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
+
+interface SharedDataItem {
+  id: string;
+  studentName: string;
+  content: string;
+  timestamp: { toDate: () => Date };
+}
 
 const EducatorClassroom: React.FC = () => {
   const { topics, updateTopic, feedbacks, questions, notify } = useApp();
   const [showModal, setShowModal] = useState(false);
   const [activeSubject, setActiveSubject] = useState('DSA');
   const [formData, setFormData] = useState({ subject: 'DSA', topicName: '' });
+  const [sharedData, setSharedData] = useState<SharedDataItem[]>([]);
 
   const currentFeedback = feedbacks.filter(f => f.subject === activeSubject);
   const chartData = [
@@ -16,6 +26,19 @@ const EducatorClassroom: React.FC = () => {
     { name: 'Need Refresh', value: currentFeedback.filter(f => f.status === 'Need a Refresh').length || 0, color: '#f59e0b' },
     { name: 'Stuck', value: currentFeedback.filter(f => f.status === 'Help! I\'m Stuck').length || 0, color: '#f43f5e' },
   ];
+
+  useEffect(() => {
+    const q = query(collection(db, "shared_data"), orderBy("timestamp", "desc"));
+    const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      const data: SharedDataItem[] = [];
+      querySnapshot.forEach((doc) => {
+        data.push({ id: doc.id, ...doc.data() } as SharedDataItem);
+      });
+      setSharedData(data);
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   const handleUpdate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,6 +111,24 @@ const EducatorClassroom: React.FC = () => {
             </ResponsiveContainer>
           </div>
         </div>
+      </div>
+      
+      {/* Shared Data Display */}
+      <div className="mt-12">
+         <h2 className="text-2xl font-black text-indigo-950 mb-8 flex items-center gap-3">
+            <MessageCircle className="text-blue-600" /> Shared Student Data
+         </h2>
+         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {sharedData.map(data => (
+              <div key={data.id} className="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm">
+                <div className="flex justify-between items-start mb-4">
+                  <span className="text-[10px] font-black text-blue-600 bg-blue-50 px-3 py-1 rounded-full uppercase tracking-tighter">{data.studentName}</span>
+                  <span className="text-[10px] font-black text-slate-300">{data.timestamp?.toDate().toLocaleString()}</span>
+                </div>
+                <p className="text-lg font-bold text-indigo-900">{data.content}</p>
+              </div>
+            ))}
+         </div>
       </div>
 
       <div className="mt-12">

@@ -4,10 +4,13 @@ import { useApp } from '../../store';
 import GlobalSearch from '../../components/GlobalSearch';
 import NotificationPanel from '../../components/NotificationPanel';
 import { Bell, TrendingUp, BookOpen, Clock, ChevronRight, Zap, User as UserIcon } from 'lucide-react';
+import { db } from '../../firebase';
+import { collection, addDoc, serverTimestamp } from "firebase/firestore";
 
 const StudentDashboard: React.FC = () => {
-  const { currentUser, events, notifications, setCurrentRoute, setAnnouncementTab } = useApp();
+  const { currentUser, events, notifications, setCurrentRoute, setAnnouncementTab, notify } = useApp();
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [sharedContent, setSharedContent] = useState('');
 
   const unreadNotifs = notifications.filter(n => !n.read && (!n.targetRole || n.targetRole === currentUser?.role)).length;
 
@@ -20,6 +23,33 @@ const StudentDashboard: React.FC = () => {
   const handleEventClick = () => {
     setAnnouncementTab('Events');
     setCurrentRoute('Announcements');
+  };
+
+  const handleShareData = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sharedContent.trim()) {
+      notify("Please enter some content to share.", "error");
+      return;
+    }
+
+    if (!currentUser) {
+      notify("You must be logged in to share data.", "error");
+      return;
+    }
+
+    try {
+      await addDoc(collection(db, "shared_data"), {
+        studentId: currentUser.id,
+        studentName: currentUser.name,
+        content: sharedContent,
+        timestamp: serverTimestamp(),
+      });
+      setSharedContent('');
+      notify("Data shared successfully!", "success");
+    } catch (error) {
+      console.error("Error sharing data:", error);
+      notify("Failed to share data. Please try again.", "error");
+    }
   };
 
   return (
@@ -54,6 +84,26 @@ const StudentDashboard: React.FC = () => {
             <UserIcon size={24} />
           </button>
         </div>
+      </div>
+
+      {/* Share Data Form */}
+      <div className="bg-white p-6 md:p-10 rounded-[2rem] md:rounded-[2.5rem] shadow-sm border border-slate-100 mb-12">
+        <h2 className="text-xl md:text-2xl font-black text-indigo-950 mb-4">Share Data with Educator</h2>
+        <form onSubmit={handleShareData}>
+          <textarea
+            className="w-full p-4 rounded-2xl bg-slate-50 border-2 border-transparent focus:bg-white focus:border-indigo-600 outline-none font-bold text-slate-900 transition-all placeholder:text-slate-400"
+            placeholder="Enter data to share with your educator..."
+            rows={4}
+            value={sharedContent}
+            onChange={(e) => setSharedContent(e.target.value)}
+          ></textarea>
+          <button 
+            type="submit" 
+            className="mt-4 w-full py-4 bg-indigo-600 text-white rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-indigo-700 transition-all flex items-center justify-center gap-3 active:scale-95 shadow-xl"
+          >
+            Share Data
+          </button>
+        </form>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8 mb-12">

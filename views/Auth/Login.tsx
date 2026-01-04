@@ -4,30 +4,71 @@ import { useApp } from '../../store';
 import { UserRole } from '../../types';
 import Logo from '../../components/Logo';
 import { Mail, Lock, LogIn, Sparkles, ShieldCheck, Zap } from 'lucide-react';
+import { auth, googleProvider, db } from '../../firebase'; // Make sure to export db from firebase.ts
+import { signInWithEmailAndPassword, signInWithPopup, User } from "firebase/auth";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 
 const Login: React.FC<{ onLogin: () => void; onSwitch: () => void }> = ({ onLogin, onSwitch }) => {
   const { setCurrentUser } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<UserRole>(UserRole.STUDENT);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleSuccessfulLogin = async (firebaseUser: User) => {
+    const userDocRef = doc(db, "users", firebaseUser.uid);
+    const userDoc = await getDoc(userDocRef);
+
+    if (userDoc.exists()) {
+      const userData = userDoc.data();
+      const user = {
+        id: firebaseUser.uid,
+        name: userData.name || firebaseUser.displayName || email.split('@')[0],
+        email: firebaseUser.email!,
+        role: userData.role,
+        profilePicture: firebaseUser.photoURL || userData.profilePicture || ''
+      };
+      setCurrentUser(user);
+      onLogin();
+    } else {
+      // This case can happen if a user authenticated with Google for the first time
+      // and we don't have a user record for them yet.
+      // We'll create one with a default role.
+      const user = {
+        id: firebaseUser.uid,
+        name: firebaseUser.displayName || email.split('@')[0],
+        email: firebaseUser.email!,
+        role: UserRole.STUDENT, // Default role
+        profilePicture: firebaseUser.photoURL || ''
+      };
+      await setDoc(doc(db, "users", firebaseUser.uid), user);
+      setCurrentUser(user);
+      onLogin();
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const seed = email.split('@')[0];
-    setCurrentUser({
-      id: Math.random().toString(),
-      name: seed.charAt(0).toUpperCase() + seed.slice(1),
-      email,
-      role,
-      profilePicture: ''
-    });
-    onLogin();
+    setError(null);
+    try {
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      await handleSuccessfulLogin(userCredential.user);
+    } catch (error: any) {
+      setError(error.message);
+      alert(`Login failed: ${error.message}`);
+    }
   };
 
-  const handleGoogleLogin = () => {
-    window.location.href = "https://accounts.google.com/signin";
+  const handleGoogleLogin = async () => {
+    setError(null);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      await handleSuccessfulLogin(result.user);
+    } catch (error: any) {
+      setError(error.message);
+      alert(`Google sign-in failed: ${error.message}`);
+    }
   };
-
+  
   return (
     <div className="min-h-screen bg-[#0f172a] flex items-center justify-center p-0 md:p-6 lg:p-12 relative overflow-hidden scrollbar-hide">
       {/* Background Orbs */}
@@ -112,26 +153,6 @@ const Login: React.FC<{ onLogin: () => void; onSwitch: () => void }> = ({ onLogi
               />
             </div>
 
-            <div>
-              <label className="text-[10px] font-black text-indigo-900 uppercase tracking-widest block text-center md:text-left mb-4">Operational Role</label>
-              <div className="grid grid-cols-3 gap-2">
-                {[UserRole.STUDENT, UserRole.EDUCATOR, UserRole.ADMIN].map(r => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setRole(r)}
-                    className={`py-3 text-[9px] font-black rounded-xl transition-all uppercase tracking-tighter border-2 ${
-                      role === r 
-                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg' 
-                      : 'bg-white border-slate-100 text-slate-400 hover:border-indigo-200'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <button 
               type="submit" 
               className="w-full py-5 bg-indigo-600 text-white rounded-[1.5rem] font-black uppercase tracking-widest shadow-xl shadow-indigo-600/30 hover:bg-indigo-700 hover:-translate-y-1 transition-all active:translate-y-0 flex items-center justify-center gap-3"
@@ -155,6 +176,8 @@ const Login: React.FC<{ onLogin: () => void; onSwitch: () => void }> = ({ onLogi
             <img src="https://www.gstatic.com/images/branding/product/1x/gsa_512dp.png" className="w-6 h-6" alt="Google" />
             Sign in with Google
           </button>
+          
+          {error && <p className="mt-4 text-center text-sm font-bold text-red-500">{error}</p>}
 
           <p className="mt-10 text-center text-sm font-bold text-slate-400">
             New to Nexus?{' '}

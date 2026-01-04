@@ -4,6 +4,9 @@ import { useApp } from '../../store';
 import { UserRole } from '../../types';
 import Logo from '../../components/Logo';
 import { ShieldCheck, Shield, User, Mail, Lock, UserPlus, CheckCircle2, ChevronRight, Zap } from 'lucide-react';
+import { auth, googleProvider, db } from '../../firebase'; // Make sure to export db from firebase.ts
+import { createUserWithEmailAndPassword, signInWithPopup, User as FirebaseUser, updateProfile } from "firebase/auth";
+import { doc, setDoc } from "firebase/firestore";
 
 const Signup: React.FC<{ onSignup: () => void; onSwitch: () => void }> = ({ onSignup, onSwitch }) => {
   const { setCurrentUser, notify } = useApp();
@@ -11,6 +14,7 @@ const Signup: React.FC<{ onSignup: () => void; onSwitch: () => void }> = ({ onSi
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const passwordMetrics = useMemo(() => {
     const hasUpper = /[A-Z]/.test(password);
@@ -40,27 +44,61 @@ const Signup: React.FC<{ onSignup: () => void; onSwitch: () => void }> = ({ onSi
            role !== null;
   }, [name, email, passwordMetrics.score, role]);
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleSuccessfulSignup = async (firebaseUser: FirebaseUser) => {
+    // Update Firebase user profile
+    await updateProfile(firebaseUser, { displayName: name });
+
+    const user = {
+        id: firebaseUser.uid,
+        name: name,
+        email: firebaseUser.email!,
+        role: role!,
+        profilePicture: firebaseUser.photoURL || ''
+    };
+
+    // Store user data in Firestore
+    await setDoc(doc(db, "users", firebaseUser.uid), user);
+
+    setCurrentUser(user);
+    onSignup();
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+
     if (!isFormValid) {
         if (!role) notify("Please select an operational role.", "error");
         else if (passwordMetrics.score < 3) notify("Password security criteria not met.", "error");
         return;
     }
     
-    setCurrentUser({
-      id: Math.random().toString(),
-      name,
-      email,
-      role: role!,
-      profilePicture: ''
-    });
-    
-    onSignup();
+    try {
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      await handleSuccessfulSignup(userCredential.user);
+    } catch (error: any) {
+      setError(error.message);
+      alert(`Signup failed: ${error.message}`);
+    }
   };
 
-  const handleGoogleSignup = () => {
-    window.location.href = "https://accounts.google.com/signup";
+  const handleGoogleSignup = async () => {
+    setError(null);
+    if (!role) {
+        notify("Please select an operational role before signing up with Google.", "error");
+        return;
+    }
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      
+      // Set the user's name from their Google account
+      setName(result.user.displayName || '');
+      
+      await handleSuccessfulSignup(result.user);
+    } catch (error: any) { 
+      setError(error.message);
+      alert(`Google sign-up failed: ${error.message}`);
+    }
   };
 
   return (
@@ -208,6 +246,8 @@ const Signup: React.FC<{ onSignup: () => void; onSwitch: () => void }> = ({ onSi
             <img src="https://www.gstatic.com/images/branding/product/1x/gsa_512dp.png" className="w-6 h-6" alt="Google" />
             Sign up with Google
           </button>
+
+          {error && <p className="mt-4 text-center text-sm font-bold text-red-500">{error}</p>}
 
           <p className="mt-8 text-center text-sm font-bold text-slate-400">
             Already Enrolled?{' '}

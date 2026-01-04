@@ -12,7 +12,8 @@ const EducatorMeetings: React.FC = () => {
   const bookedMeetings = useMemo(() => [...meetings].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()), [meetings]);
 
   const handleConductMeeting = () => {
-    const meetLink = 'https://meet.google.com/nexus-live-session';
+    const randomCode = Math.random().toString(36).substring(2, 11);
+    const meetLink = `https://meet.google.com/${randomCode.slice(0,3)}-${randomCode.slice(3,6)}-${randomCode.slice(6,9)}`;
     const now = new Date();
     const dateStr = now.toISOString().split('T')[0];
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

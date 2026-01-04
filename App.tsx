@@ -30,7 +30,7 @@ const WalkingPerson: React.FC<{ isActive: boolean }> = ({ isActive }) => (
 );
 
 const Main: React.FC = () => {
-  const { currentUser, setCurrentUser, currentRoute, setCurrentRoute, courses, events, meetings } = useApp();
+  const { currentUser, logout, currentRoute, setCurrentRoute, courses, events, meetings } = useApp();
   const [showSplash, setShowSplash] = useState(true);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -64,7 +64,6 @@ const Main: React.FC = () => {
 
   if (showSplash) return <SplashScreen />;
 
-  // If no user is logged in, show Auth screens
   if (!currentUser) {
     if (authMode === 'login') {
       return <Login onLogin={() => {}} onSwitch={() => setAuthMode('signup')} />;
@@ -76,11 +75,10 @@ const Main: React.FC = () => {
     setIsLoggingOut(true);
     setIsMobileMenuOpen(false);
     setTimeout(() => {
-      setCurrentUser(null);
-      setAuthMode('login');
+      logout();
       setIsLoggingOut(false);
-      setCurrentRoute('Home');
-    }, 2000);
+      // The onAuthStateChanged listener in store.tsx will handle the rest
+    }, 1500); 
   };
 
   const navItems = {
@@ -191,7 +189,7 @@ const Main: React.FC = () => {
               onClick={() => { setCurrentRoute(item.label); setIsMobileMenuOpen(false); }}
               className={`w-full text-left px-5 py-3 md:py-4 rounded-2xl transition-all font-bold flex items-center gap-4 group ${
                 currentRoute === item.label 
-                ? 'bg-white text-[#0f172a] shadow-xl scale-[1.02]' 
+                ? 'bg-white text-[#0f172a] shadow-xl scale-[1.02]'
                 : 'text-indigo-200/50 hover:text-white hover:bg-white/5'
               }`}
             >

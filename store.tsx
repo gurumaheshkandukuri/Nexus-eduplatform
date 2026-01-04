@@ -1,8 +1,11 @@
 
-import React, { createContext, useContext, useState } from 'react';
-import { 
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import {
   User, Course, Event, HostelAnnouncement, ClassroomTopic, StudentFeedback, StatusType, Meeting, AnonymousQuestion, PlatformNotification, UserRole, Enrollment, OfficeHourSlot
 } from './types';
+import { auth, db } from './firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { collection, query, where, getDocs, addDoc, serverTimestamp, doc, getDoc } from 'firebase/firestore';
 
 export interface Toast {
   id: string;
@@ -32,7 +35,7 @@ interface AppContextType {
   topics: ClassroomTopic[];
   updateTopic: (topic: ClassroomTopic) => void;
   feedbacks: StudentFeedback[];
-  submitFeedback: (fb: StudentFeedback) => void;
+  submitFeedback: (fb: Omit<StudentFeedback, 'studentId' | 'timestamp' | 'id'>) => Promise<void>;
   questions: AnonymousQuestion[];
   addQuestion: (q: AnonymousQuestion) => void;
   toggleQuestionPriority: (id: string) => void;
@@ -46,6 +49,7 @@ interface AppContextType {
   toasts: Toast[];
   notify: (message: string, type?: 'success' | 'info' | 'error', targetRole?: UserRole) => void;
   removeToast: (id: string) => void;
+  logout: () => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -57,54 +61,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [announcementTab, setAnnouncementTab] = useState<'Courses' | 'Hostels' | 'Events'>('Courses');
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
-  const [notifications, setNotifications] = useState<PlatformNotification[]>([
-    {
-      id: 'n1',
-      title: 'Platform Launched',
-      message: 'Nexus is now active for campus students.',
-      timestamp: new Date(Date.now() - 7200000).toISOString(), // 2 hours ago
-      type: 'info',
-      read: false,
-      targetRole: UserRole.STUDENT
-    }
-  ]);
-  
-  const [courses, setCourses] = useState<Course[]>([
-    { id: 'c1', name: 'Cisco Networking Academy', cost: '₹0 (Free)', deadline: '2026-01-27', description: 'Master foundational networking skills used globally.', website: 'https://www.netacad.com/' },
-    { id: 'c2', name: 'DSA Mastery Program', cost: '₹2,499', deadline: '2026-01-15', description: 'Advanced structures and algorithm optimization techniques.', website: 'https://nexus.edu/dsa' },
-    { id: 'c3', name: 'Python for AI/ML', cost: '₹1,999', deadline: '2026-01-20', description: 'Fast-track your career in Artificial Intelligence.', website: 'https://nexus.edu/python' },
-    { id: 'c4', name: 'Full Stack Development', cost: '₹4,500', deadline: '2026-02-05', description: 'End-to-end web development with React and Node.js.', website: 'https://nexus.edu/fullstack' },
-    { id: 'c5', name: 'Cloud Computing Essentials', cost: '₹3,000', deadline: '2026-01-30', description: 'Introduction to AWS, Azure, and GCP architectures.', website: 'https://nexus.edu/cloud' },
-  ]);
-
-  const [events, setEvents] = useState<Event[]>([
-    { id: 'e1', name: 'Google Developer Groups', venue: 'CSE Department Seminar Hall', time: '04:00 PM', date: '2026-01-05', capacity: 100 },
-    { id: 'e2', name: 'Swecha Open Source Summit', venue: 'Mechanical Seminar Hall', time: '10:00 AM', date: '2026-01-12', capacity: 150 },
-    { id: 'e3', name: 'Emerging Technologies Club', venue: 'Main Auditorium', time: '02:00 PM', date: '2026-01-20', capacity: 300 },
-  ]);
-
-  const [hostelAnnouncements, setHostelAnnouncements] = useState<HostelAnnouncement[]>([
-    { id: 'h1', type: 'Girls', content: 'Mess timings for lunch changed to 12:30 PM.', date: '2025-12-28' },
-    { id: 'h6', type: 'Boys', content: 'Cricket tournament registration closes today.', date: '2025-12-28' },
-  ]);
-
-  const [topics, setTopics] = useState<ClassroomTopic[]>([
-    { id: 't1', subject: 'DSA', topicName: 'Dynamic Programming Optimization' },
-    { id: 't2', subject: 'Python', topicName: 'Asynchronous Programming' },
-    { id: 't3', subject: 'Machine Learning', topicName: 'Neural Networks Architecture' },
-  ]);
-
+  const [notifications, setNotifications] = useState<PlatformNotification[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [events, setEvents] = useState<Event[]>([]);
+  const [hostelAnnouncements, setHostelAnnouncements] = useState<HostelAnnouncement[]>([]);
+  const [topics, setTopics] = useState<ClassroomTopic[]>([]);
   const [feedbacks, setFeedbacks] = useState<StudentFeedback[]>([]);
   const [questions, setQuestions] = useState<AnonymousQuestion[]>([]);
-  const [meetings, setMeetings] = useState<Meeting[]>([
-    { id: 'm1', title: 'Python Revision', date: '2025-12-28', time: '02:30 PM', type: 'Student', link: 'https://meet.google.com/abc-defg-hij' }
-  ]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [officeHourSlots, setOfficeHourSlots] = useState<OfficeHourSlot[]>([]);
 
-  const [officeHourSlots, setOfficeHourSlots] = useState<OfficeHourSlot[]>([
-    { id: 's1', time: '10:00 AM - 10:40 AM', day: 'Saturday', studentName: 'Rahul Sharma', reason: 'Need help with DP Optimization', status: 'requested' },
-    { id: 's2', time: '10:40 AM - 11:20 AM', day: 'Saturday', studentName: 'Sneha Reddy', reason: 'ML Project Architecture Review', status: 'requested' },
-    { id: 's3', time: '11:20 AM - 12:00 PM', day: 'Saturday', status: 'available' },
-  ]);
+  const fetchStudentFeedbacks = async (userId: string) => {
+    try {
+      const q = query(collection(db, "feedback"), where("studentId", "==", userId));
+      const querySnapshot = await getDocs(q);
+      const userFeedbacks = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as StudentFeedback));
+      setFeedbacks(userFeedbacks);
+    } catch (error) {
+      console.error("Error fetching student feedbacks:", error);
+      notify('Failed to load your feedback.', 'error');
+    }
+  };
+
+  const fetchAllFeedbacks = async () => {
+    try {
+      const feedbackCollectionRef = collection(db, "feedback");
+      const querySnapshot = await getDocs(feedbackCollectionRef);
+      const allFeedbacks = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as StudentFeedback));
+      setFeedbacks(allFeedbacks);
+    } catch (error) {
+      console.error("Error fetching all feedbacks:", error);
+      notify('Failed to load student feedback.', 'error');
+    }
+  };
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        const userDocRef = doc(db, "users", user.uid);
+        const userDoc = await getDoc(userDocRef);
+
+        if (userDoc.exists()) {
+          const userData = userDoc.data();
+          const normalizedUser: User = {
+            id: user.uid,
+            name: userData.name || user.displayName || 'Anonymous',
+            email: userData.email || user.email || 'anonymous@example.com',
+            role: userData.role || UserRole.STUDENT,
+            profilePicture: userData.profilePicture || user.photoURL
+          };
+          setCurrentUser(normalizedUser);
+
+          if (normalizedUser.role === UserRole.EDUCATOR) {
+            fetchAllFeedbacks();
+          } else if (normalizedUser.role === UserRole.STUDENT) {
+            fetchStudentFeedbacks(user.uid);
+          }
+        } else {
+          setCurrentUser(null);
+        }
+      } else {
+        setCurrentUser(null);
+        setFeedbacks([]);
+        setEnrollments([]);
+        setNotifications([]);
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const logout = () => {
+    auth.signOut();
+  };
 
   const notify = (message: string, type: 'success' | 'info' | 'error' = 'success', targetRole?: UserRole) => {
     const id = Math.random().toString(36).substring(2, 9);
@@ -115,12 +144,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const removeToast = (id: string) => setToasts(prev => prev.filter(t => t.id !== id));
 
   const addNotification = (notif: Omit<PlatformNotification, 'id' | 'timestamp' | 'read'>) => {
-    setNotifications(prev => [{
+    const newNotification = {
       ...notif,
       id: Math.random().toString(36).substring(2, 9),
       timestamp: new Date().toISOString(),
       read: false
-    }, ...prev]);
+    };
+    setNotifications(prev => [newNotification, ...prev]);
   };
 
   const markNotificationsRead = () => setNotifications(prev => prev.map(n => ({ ...n, read: true })));
@@ -141,16 +171,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const timestamp = new Date().toISOString();
     const newEnrollment: Enrollment = { ...e, id: Math.random().toString(36).substring(2, 9), timestamp };
     setEnrollments(prev => [newEnrollment, ...prev]);
-    addNotification({ 
-      title: 'Action Required: Enrollment Logged', 
-      message: `Student ${e.studentName} (${e.studentEmail}) has registered for the ${e.type}: ${e.itemName}. Check catalog availability.`, 
-      type: 'success', 
-      targetRole: UserRole.ADMIN 
+    addNotification({
+      title: 'Action Required: Enrollment Logged',
+      message: `Student ${e.studentName} (${e.studentEmail}) has registered for the ${e.type}: ${e.itemName}. Check catalog availability.`,
+      type: 'success',
+      targetRole: UserRole.ADMIN
     });
   };
 
   const addHostelAnnouncement = (ann: HostelAnnouncement) => setHostelAnnouncements(prev => [ann, ...prev]);
-  
+
   const updateTopic = (topic: ClassroomTopic) => {
     setTopics(prev => {
       const idx = prev.findIndex(t => t.subject === topic.subject);
@@ -164,9 +194,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addNotification({ title: 'Curriculum Update', message: `New topic for ${topic.subject}: ${topic.topicName}`, type: 'info', targetRole: UserRole.STUDENT });
   };
 
-  const submitFeedback = (fb: StudentFeedback) => {
-    setFeedbacks(prev => [...prev.filter(f => f.studentId !== fb.studentId || f.subject !== fb.subject), fb]);
-    addNotification({ title: 'Student Review', message: `Sentiment for ${fb.subject}: ${fb.status}`, type: 'warning', targetRole: UserRole.EDUCATOR });
+  const submitFeedback = async (fb: Omit<StudentFeedback, 'studentId' | 'timestamp' | 'id'>) => {
+    if (!currentUser) {
+      notify('You must be logged in to submit feedback.', 'error');
+      return;
+    }
+    try {
+      const feedbackCollection = collection(db, 'feedback');
+      const newFeedback = {
+        ...fb,
+        studentId: currentUser.id,
+        timestamp: serverTimestamp()
+      };
+      const docRef = await addDoc(feedbackCollection, newFeedback);
+      
+      // Only add to local state if the user is a student
+      if(currentUser.role === UserRole.STUDENT) {
+        setFeedbacks(prev => [...prev, { ...newFeedback, id: docRef.id, timestamp: new Date().toISOString() }]);
+      }
+
+      addNotification({ title: 'Student Review', message: `Sentiment for ${fb.subject}: ${fb.status}`, type: 'warning', targetRole: UserRole.EDUCATOR });
+      notify('Feedback submitted successfully!', 'success');
+    } catch (error) {
+      console.error("Error submitting feedback:", error);
+      notify('Failed to submit feedback.', 'error');
+    }
   };
 
   const addQuestion = (q: AnonymousQuestion) => {
@@ -186,10 +238,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const approveOfficeHour = (id: string) => {
     const slotToApprove = officeHourSlots.find(s => s.id === id);
     if (!slotToApprove) return;
+
     setOfficeHourSlots(prev => prev.map(s => s.id === id ? { ...s, status: 'booked' } : s));
+
     if (slotToApprove.studentName) {
-      addMeeting({ id: Math.random().toString(36).substring(2, 9), title: `Mentorship: ${slotToApprove.studentName}`, date: '2026-01-10', time: slotToApprove.time.split(' - ')[0], type: 'Student', link: 'https://meet.google.com/new' });
-      addNotification({ title: 'Mentorship Confirmed', message: `Prof. approved your session for ${slotToApprove.time}.`, type: 'meeting', targetRole: UserRole.STUDENT });
+      const randomCode = Math.random().toString(36).substring(2, 11);
+      const meetLink = `https://meet.google.com/${randomCode.slice(0, 3)}-${randomCode.slice(3, 6)}-${randomCode.slice(6, 9)}`;
+
+      addMeeting({
+        id: Math.random().toString(36).substring(2, 9),
+        title: `Mentorship: ${slotToApprove.studentName}`,
+        date: '2026-01-10',
+        time: slotToApprove.time.split(' - ')[0],
+        type: 'Student',
+        link: meetLink
+      });
+
+      addNotification({
+        title: 'Mentorship Confirmed',
+        message: `Prof. approved your session for ${slotToApprove.time}.`,
+        type: 'meeting',
+        targetRole: UserRole.STUDENT
+      });
+
       notify(`Session Scheduled: Slot approved for ${slotToApprove.time}!`, 'info', UserRole.STUDENT);
       notify(`Slot ${slotToApprove.time} confirmed.`, 'success');
     }
@@ -211,7 +282,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       meetings, addMeeting,
       officeHourSlots, approveOfficeHour,
       notifications, addNotification, markNotificationsRead,
-      toasts, notify, removeToast
+      toasts, notify, removeToast,
+      logout
     }}>
       {children}
     </AppContext.Provider>
