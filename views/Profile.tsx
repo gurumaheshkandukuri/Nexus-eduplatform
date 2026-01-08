@@ -1,33 +1,26 @@
-
 import React, { useState } from 'react';
 import { useApp } from '../store';
 import { Save, User as UserIcon, Shield, Lock, RefreshCw, Camera } from 'lucide-react';
 
 const ProfileView: React.FC = () => {
-  const { currentUser, updateCurrentUser, notify } = useApp();
-  const [formData, setFormData] = useState({
-    name: currentUser?.name || '',
-    profilePicture: currentUser?.profilePicture || ''
-  });
+  const { currentUser, updateUserName, notify } = useApp();
+  const [name, setName] = useState(currentUser?.name || '');
+  const [profilePicture, setProfilePicture] = useState(currentUser?.profilePicture || '');
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
       reader.onloadend = () => {
-        setFormData(prev => ({ ...prev, profilePicture: reader.result as string }));
+        setProfilePicture(reader.result as string);
       };
       reader.readAsDataURL(file);
     }
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateCurrentUser({
-      name: formData.name,
-      profilePicture: formData.profilePicture
-    });
-    notify("Profile updated and synced with Nexus servers.", "success");
+    await updateUserName(name);
   };
 
   return (
@@ -43,8 +36,8 @@ const ProfileView: React.FC = () => {
           <div className="bg-white p-8 rounded-[3rem] shadow-xl border border-slate-100 flex flex-col items-center group transition-all hover:border-indigo-100">
             <div className="relative group/photo mb-8">
               <div className="w-48 h-48 rounded-[3rem] bg-indigo-50 flex items-center justify-center border-8 border-slate-50 shadow-2xl group-hover:scale-105 transition-transform duration-500 overflow-hidden">
-                {formData.profilePicture ? (
-                  <img src={formData.profilePicture} alt="" className="w-full h-full object-cover" />
+                {profilePicture ? (
+                  <img src={profilePicture} alt="" className="w-full h-full object-cover" />
                 ) : (
                   <UserIcon size={64} className="text-indigo-400" />
                 )}
@@ -69,8 +62,8 @@ const ProfileView: React.FC = () => {
                   type="text"
                   required
                   className="w-full px-8 py-5 rounded-[1.5rem] bg-slate-50 border-2 border-transparent focus:bg-white focus:border-indigo-600 outline-none font-bold text-slate-900 transition-all shadow-inner"
-                  value={formData.name}
-                  onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
                 />
               </div>
 

@@ -1,4 +1,3 @@
-
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../store';
 import { UserRole } from '../../types';
@@ -14,7 +13,6 @@ const Signup: React.FC<{ onSignup: () => void; onSwitch: () => void }> = ({ onSi
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const passwordMetrics = useMemo(() => {
     const hasUpper = /[A-Z]/.test(password);
@@ -65,7 +63,6 @@ const Signup: React.FC<{ onSignup: () => void; onSwitch: () => void }> = ({ onSi
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
 
     if (!isFormValid) {
         if (!role) notify("Please select an operational role.", "error");
@@ -77,13 +74,15 @@ const Signup: React.FC<{ onSignup: () => void; onSwitch: () => void }> = ({ onSi
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       await handleSuccessfulSignup(userCredential.user);
     } catch (error: any) {
-      setError(error.message);
-      alert(`Signup failed: ${error.message}`);
+      if (error.code === 'auth/email-already-in-use') {
+        notify("This email is already registered. Please log in.", "error");
+      } else {
+        notify(`Signup failed: ${error.message}`, "error");
+      }
     }
   };
 
   const handleGoogleSignup = async () => {
-    setError(null);
     if (!role) {
         notify("Please select an operational role before signing up with Google.", "error");
         return;
@@ -96,8 +95,11 @@ const Signup: React.FC<{ onSignup: () => void; onSwitch: () => void }> = ({ onSi
       
       await handleSuccessfulSignup(result.user);
     } catch (error: any) { 
-      setError(error.message);
-      alert(`Google sign-up failed: ${error.message}`);
+      if (error.code === 'auth/email-already-in-use') {
+        notify("This email is already registered. Please log in.", "error");
+      } else {
+        notify(`Google sign-up failed: ${error.message}`, "error");
+      }
     }
   };
 
@@ -246,8 +248,6 @@ const Signup: React.FC<{ onSignup: () => void; onSwitch: () => void }> = ({ onSi
             <img src="https://www.gstatic.com/images/branding/product/1x/gsa_512dp.png" className="w-6 h-6" alt="Google" />
             Sign up with Google
           </button>
-
-          {error && <p className="mt-4 text-center text-sm font-bold text-red-500">{error}</p>}
 
           <p className="mt-8 text-center text-sm font-bold text-slate-400">
             Already Enrolled?{' '}

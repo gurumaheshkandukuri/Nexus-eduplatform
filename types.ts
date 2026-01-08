@@ -1,4 +1,3 @@
-
 export enum UserRole {
   STUDENT = 'Student',
   EDUCATOR = 'Educator',
@@ -17,6 +16,8 @@ export interface User {
   role: UserRole;
   adminType?: AdminType;
   profilePicture?: string;
+  subscriptions?: string[];
+  reminders?: string[];
 }
 
 export interface PlatformNotification {
@@ -74,6 +75,7 @@ export interface ClassroomTopic {
   id: string;
   subject: string;
   topicName: string;
+  content?: string;
 }
 
 export enum StatusType {
@@ -111,5 +113,12 @@ export interface OfficeHourSlot {
   day: string;
   studentName?: string;
   reason?: string;
-  status: 'available' | 'requested' | 'booked';
+  status: 'available' | 'booked' | 'requested';
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  content: string;
+  topic: string;
 }

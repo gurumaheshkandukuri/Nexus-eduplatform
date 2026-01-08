@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useMemo } from 'react';
 import { AppProvider, useApp } from './store';
 import Login from './views/Auth/Login';
@@ -17,6 +16,7 @@ import CalendarWidget from './components/CalendarWidget';
 import Logo from './components/Logo';
 import { UserRole } from './types';
 import { LogOut, BookOpen, Bell, Video, Shield, User as UserIcon, LayoutGrid, DoorOpen, ChevronRight, Sparkles, Menu, X } from 'lucide-react';
+import ProfileModal from './components/ProfileModal';
 
 const WalkingPerson: React.FC<{ isActive: boolean }> = ({ isActive }) => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" className={`walking-person-svg ${isActive ? 'walking-active' : ''}`}>
@@ -30,11 +30,12 @@ const WalkingPerson: React.FC<{ isActive: boolean }> = ({ isActive }) => (
 );
 
 const Main: React.FC = () => {
-  const { currentUser, logout, currentRoute, setCurrentRoute, courses, events, meetings } = useApp();
+  const { currentUser, logout, currentRoute, setCurrentRoute, courses, events, meetings, updateUserName } = useApp();
   const [showSplash, setShowSplash] = useState(true);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setShowSplash(false), 3000);
@@ -43,20 +44,27 @@ const Main: React.FC = () => {
 
   const calendarEvents = useMemo(() => {
     if (!currentUser) return [];
+    const baseEvents = [
+      ...events.map(e => ({ id: e.id, title: e.name, type: 'event' as const, date: e.date }))
+    ];
+
     if (currentUser.role === UserRole.STUDENT) {
       return [
-        ...courses.map(c => ({ title: `Deadline: ${c.name}`, type: 'deadline' as const, date: c.deadline })),
-        ...meetings.filter(m => m.type === 'Student').map(m => ({ title: m.title, type: 'meet' as const, date: m.date })),
-        ...events.map(e => ({ title: e.name, type: 'event' as const, date: e.date }))
+        ...baseEvents,
+        ...courses.map(c => ({ id: c.id, title: `Deadline: ${c.name}`, type: 'deadline' as const, date: c.deadline })),
+        ...meetings.filter(m => m.type === 'Student').map(m => ({ id: m.id, title: m.title, type: 'meet' as const, date: m.date }))
       ];
     }
     if (currentUser.role === UserRole.EDUCATOR) {
-      return meetings.map(m => ({ title: m.title, type: 'meet' as const, date: m.date }));
+      return [
+        ...baseEvents,
+        ...meetings.map(m => ({ id: m.id, title: m.title, type: 'meet' as const, date: m.date }))
+      ];
     }
     if (currentUser.role === UserRole.ADMIN) {
       return [
-        ...courses.map(c => ({ title: `Course: ${c.name}`, type: 'deadline' as const, date: c.deadline })),
-        ...events.map(e => ({ title: `Event: ${e.name}`, type: 'event' as const, date: e.date }))
+        ...baseEvents,
+        ...courses.map(c => ({ id: c.id, title: `Course: ${c.name}`, type: 'deadline' as const, date: c.deadline }))
       ];
     }
     return [];
@@ -77,7 +85,6 @@ const Main: React.FC = () => {
     setTimeout(() => {
       logout();
       setIsLoggingOut(false);
-      // The onAuthStateChanged listener in store.tsx will handle the rest
     }, 1500); 
   };
 
@@ -99,24 +106,26 @@ const Main: React.FC = () => {
 
   const renderContent = () => {
     if (currentRoute === 'Profile') return <ProfileView />;
-    if (currentUser.role === UserRole.STUDENT) {
-      switch (currentRoute) {
-        case 'Home': return <StudentDashboard />;
-        case 'Classroom': return <StudentClassroom />;
-        case 'Announcements': return <StudentAnnouncements />;
-        default: return <StudentDashboard />;
-      }
+    switch (currentUser.role) {
+      case UserRole.STUDENT:
+        switch (currentRoute) {
+          case 'Home': return <StudentDashboard />;
+          case 'Classroom': return <StudentClassroom />;
+          case 'Announcements': return <StudentAnnouncements />;
+          default: return <StudentDashboard />;
+        }
+      case UserRole.EDUCATOR:
+        switch (currentRoute) {
+          case 'Home': return <EducatorDashboard />;
+          case 'Classroom': return <EducatorClassroom />;
+          case 'Meetings': return <EducatorMeetings />;
+          default: return <EducatorDashboard />;
+        }
+      case UserRole.ADMIN:
+        return <AdminDashboard />;
+      default:
+        return <StudentDashboard />;
     }
-    if (currentUser.role === UserRole.EDUCATOR) {
-      switch (currentRoute) {
-        case 'Home': return <EducatorDashboard />;
-        case 'Classroom': return <EducatorClassroom />;
-        case 'Meetings': return <EducatorMeetings />;
-        default: return <EducatorDashboard />;
-      }
-    }
-    if (currentUser.role === UserRole.ADMIN) return <AdminDashboard />;
-    return <StudentDashboard />;
   };
 
   return (
@@ -128,7 +137,7 @@ const Main: React.FC = () => {
           <h1 className="text-xl font-black uppercase tracking-tight">Nexus</h1>
         </div>
         <div className="flex items-center gap-3">
-          <button onClick={() => setCurrentRoute('Profile')} className="p-2 bg-indigo-500/20 rounded-xl text-indigo-400">
+          <button onClick={() => setIsProfileModalOpen(true)} className="p-2 bg-indigo-500/20 rounded-xl text-indigo-400">
             <UserIcon size={20} />
           </button>
           <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="p-2 hover:bg-white/10 rounded-xl transition-colors">
@@ -162,8 +171,8 @@ const Main: React.FC = () => {
         <div className="mb-8 relative z-10">
           <p className="text-[10px] font-black text-indigo-400/60 uppercase tracking-widest mb-4 ml-1">Account Presence</p>
           <button 
-            onClick={() => { setCurrentRoute('Profile'); setIsMobileMenuOpen(false); }}
-            className={`w-full p-4 md:p-5 rounded-[2rem] backdrop-blur-xl border border-white/10 shadow-inner group transition-all text-left ${currentRoute === 'Profile' ? 'bg-indigo-600' : 'bg-indigo-900/20 hover:bg-indigo-900/30'}`}
+            onClick={() => { setIsProfileModalOpen(true); setIsMobileMenuOpen(false); }}
+            className={`w-full p-4 md:p-5 rounded-[2rem] backdrop-blur-xl border border-white/10 shadow-inner group transition-all text-left bg-indigo-900/20 hover:bg-indigo-900/30'}`}
           >
             <div className="flex items-center gap-4">
               <div className="w-12 h-12 md:w-16 md:h-16 rounded-[1.5rem] bg-indigo-500/30 flex items-center justify-center border-2 border-indigo-400/40 shadow-lg group-hover:scale-105 transition-transform">
@@ -227,6 +236,7 @@ const Main: React.FC = () => {
         </div>
         <ToastContainer />
         <CalendarWidget events={calendarEvents} />
+        {isProfileModalOpen && <ProfileModal onClose={() => setIsProfileModalOpen(false)} />} 
       </div>
 
       {/* Mobile Bottom Navigation */}

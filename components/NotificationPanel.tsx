@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { useApp } from '../store';
 import { Bell, Info, CheckCircle, AlertTriangle, Video, X, Clock, ExternalLink } from 'lucide-react';

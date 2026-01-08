@@ -1,16 +1,16 @@
-
 import React, { useMemo } from 'react';
 import { useApp } from '../store';
 import { Calendar as CalendarIcon, ExternalLink, X, ChevronLeft, ChevronRight, Video, Bell, Bookmark } from 'lucide-react';
 
 interface CalendarEvent {
+  id: string;
   title: string;
   type: 'deadline' | 'meet' | 'event';
   date: string;
 }
 
 const CalendarWidget: React.FC<{ events: CalendarEvent[] }> = ({ events }) => {
-  const { isCalendarOpen, setIsCalendarOpen } = useApp();
+  const { isCalendarOpen, setIsCalendarOpen, currentUser } = useApp();
   const days = Array.from({ length: 31 }, (_, i) => i + 1);
   const currentMonth = "January 2026";
 
@@ -77,16 +77,18 @@ const CalendarWidget: React.FC<{ events: CalendarEvent[] }> = ({ events }) => {
               const isDeadline = dayEvents.some(e => e.type === 'deadline');
               const isMeet = dayEvents.some(e => e.type === 'meet');
               const isEvent = dayEvents.some(e => e.type === 'event');
+              const hasReminder = dayEvents.some(e => e.type === 'deadline' && currentUser?.reminders?.includes(e.id));
 
               return (
                 <div
                   key={d}
                   className={`aspect-square flex flex-col items-center justify-center text-[10px] md:text-xs rounded-2xl transition-all cursor-pointer relative group
-                    ${dayEvents.length > 0 ? 'bg-indigo-50 font-black text-indigo-900' : 'hover:bg-slate-100 text-slate-600 font-medium'}`}
+                    ${dayEvents.length > 0 ? 'bg-indigo-50 font-black text-indigo-900' : 'hover:bg-slate-100 text-slate-600 font-medium'}
+                    ${hasReminder ? 'ring-2 ring-amber-400' : ''}`}
                 >
                   {d}
                   <div className="flex gap-0.5 mt-0.5">
-                    {isDeadline && <div className="w-1 h-1 bg-rose-500 rounded-full"></div>}
+                    {isDeadline && <div className={`w-1 h-1 ${hasReminder ? 'bg-amber-400' : 'bg-rose-500'} rounded-full`}></div>}
                     {isMeet && <div className="w-1 h-1 bg-blue-500 rounded-full"></div>}
                     {isEvent && <div className="w-1 h-1 bg-emerald-500 rounded-full"></div>}
                   </div>
@@ -108,6 +110,10 @@ const CalendarWidget: React.FC<{ events: CalendarEvent[] }> = ({ events }) => {
                <span className="text-[8px] md:text-[10px] font-bold text-slate-400 uppercase">Deadline</span>
             </div>
           )}
+           <div className="flex items-center gap-1">
+               <div className="w-2 h-2 bg-amber-400 rounded-full"></div>
+               <span className="text-[8px] md:text-[10px] font-bold text-slate-400 uppercase">Reminder</span>
+            </div>
           {hasType.meet && (
             <div className="flex items-center gap-1">
                <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
@@ -124,32 +130,36 @@ const CalendarWidget: React.FC<{ events: CalendarEvent[] }> = ({ events }) => {
 
         <div className="space-y-3 pb-4">
           <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2">Timeline</h4>
-          {events.length > 0 ? events.map((e, idx) => (
-            <div key={idx} className="p-4 bg-white rounded-3xl flex items-center justify-between group hover:border-blue-200 border border-indigo-50 transition-all shadow-sm">
-              <div className="flex items-center gap-3 md:gap-4 overflow-hidden">
-                <div className={`w-10 h-10 rounded-2xl flex-shrink-0 flex items-center justify-center ${
-                  e.type === 'meet' ? 'bg-blue-50 text-blue-600' : 
-                  e.type === 'deadline' ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
-                }`}>
-                  {e.type === 'meet' && <Video size={18} />}
-                  {e.type === 'deadline' && <Bell size={18} />}
-                  {e.type === 'event' && <Bookmark size={18} />}
+          {events.length > 0 ? events.map((e, idx) => {
+            const hasReminder = e.type === 'deadline' && currentUser?.reminders?.includes(e.id);
+            return (
+              <div key={idx} className={`p-4 rounded-3xl flex items-center justify-between group transition-all shadow-sm ${hasReminder ? 'bg-amber-50/50 border-amber-200' : 'bg-white border-indigo-50'} border`}>
+                <div className="flex items-center gap-3 md:gap-4 overflow-hidden">
+                  <div className={`w-10 h-10 rounded-2xl flex-shrink-0 flex items-center justify-center transition-colors ${
+                    e.type === 'meet' ? 'bg-blue-50 text-blue-600' : 
+                    hasReminder ? 'bg-amber-100 text-amber-500' :
+                    e.type === 'deadline' ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
+                  }`}>
+                    {e.type === 'meet' && <Video size={18} />}
+                    {(e.type === 'deadline') && <Bell size={18} />}
+                    {e.type === 'event' && <Bookmark size={18} />}
+                  </div>
+                  <div className="overflow-hidden">
+                    <p className="text-xs md:text-sm font-black text-indigo-950 leading-tight mb-0.5 truncate">{e.title}</p>
+                    <p className="text-[9px] md:text-[10px] text-slate-400 font-bold uppercase">{e.date}</p>
+                  </div>
                 </div>
-                <div className="overflow-hidden">
-                  <p className="text-xs md:text-sm font-black text-indigo-950 leading-tight mb-0.5 truncate">{e.title}</p>
-                  <p className="text-[9px] md:text-[10px] text-slate-400 font-bold uppercase">{e.date}</p>
-                </div>
+                {e.type === 'meet' && (
+                  <button 
+                    onClick={() => window.open('https://meet.google.com/new', '_blank')}
+                    className="p-2.5 bg-blue-600 text-white rounded-xl shadow-lg active:scale-90 flex-shrink-0"
+                  >
+                    <ExternalLink size={14} />
+                  </button>
+                )}
               </div>
-              {e.type === 'meet' && (
-                <button 
-                  onClick={() => window.open('https://meet.google.com/new', '_blank')}
-                  className="p-2.5 bg-blue-600 text-white rounded-xl shadow-lg active:scale-90 flex-shrink-0"
-                >
-                  <ExternalLink size={14} />
-                </button>
-              )}
-            </div>
-          )) : (
+            )
+          }) : (
             <div className="p-6 text-center text-slate-400 font-bold italic text-xs">No upcoming items.</div>
           )}
         </div>

@@ -1,12 +1,15 @@
-
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../store';
-import { Video, Calendar, User, Users, ChevronRight, Play, X, CheckCircle, Clock, ExternalLink, CalendarDays } from 'lucide-react';
+import { Video, Calendar, User, Users, ChevronRight, Play, X, CheckCircle, Clock, ExternalLink, CalendarDays, Plus } from 'lucide-react';
 import { UserRole } from '../../types';
 
 const EducatorMeetings: React.FC = () => {
   const { meetings, addMeeting, officeHourSlots, approveOfficeHour, notify, addNotification, setIsCalendarOpen, currentUser } = useApp();
   const [showRequestsModal, setShowRequestsModal] = useState(false);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [newMeetingTitle, setNewMeetingTitle] = useState('');
+  const [newMeetingDate, setNewMeetingDate] = useState('');
+  const [newMeetingTime, setNewMeetingTime] = useState('');
 
   const pendingRequestsCount = officeHourSlots.filter(s => s.status === 'requested').length;
   const bookedMeetings = useMemo(() => [...meetings].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()), [meetings]);
@@ -42,6 +45,25 @@ const EducatorMeetings: React.FC = () => {
     window.open(meetLink, '_blank');
   };
 
+  const handleScheduleMeeting = (e: React.FormEvent) => {
+    e.preventDefault();
+    const randomCode = Math.random().toString(36).substring(2, 11);
+    const meetLink = `https://meet.google.com/${randomCode.slice(0,3)}-${randomCode.slice(3,6)}-${randomCode.slice(6,9)}`;
+    
+    addMeeting({
+      id: Math.random().toString(36).substring(2, 9),
+      title: newMeetingTitle,
+      date: newMeetingDate,
+      time: newMeetingTime,
+      type: 'Student',
+      link: meetLink
+    });
+    setShowScheduleModal(false);
+    setNewMeetingTitle('');
+    setNewMeetingDate('');
+    setNewMeetingTime('');
+  };
+
   const handleSessionAction = (title: string, link: string) => {
     notify(`Establishing Secure Connection to: ${title}`, 'info');
     window.open(link, '_blank');
@@ -68,6 +90,13 @@ const EducatorMeetings: React.FC = () => {
             )}
           </button>
           <button 
+            onClick={() => setShowScheduleModal(true)}
+            className="flex items-center gap-3 px-8 py-4 bg-white text-indigo-950 border-2 border-slate-200 font-black rounded-2xl hover:border-indigo-950 transition-all active:scale-95 shadow-sm"
+          >
+            <Plus size={20} className="text-blue-600" />
+            Schedule a Meeting
+          </button>
+          <button 
             onClick={handleConductMeeting}
             className="flex items-center gap-3 px-8 py-4 bg-indigo-950 text-white font-black rounded-2xl hover:bg-indigo-900 shadow-xl shadow-indigo-900/20 transition-all active:scale-95"
           >
@@ -76,6 +105,52 @@ const EducatorMeetings: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Schedule a meeting modal */}
+      {showScheduleModal && (
+        <div className="fixed inset-0 z-[200] bg-indigo-950/60 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-2xl rounded-[3rem] shadow-2xl overflow-hidden animate-in zoom-in duration-300 border border-slate-100">
+            <div className="p-10 bg-blue-600 text-white flex justify-between items-center relative overflow-hidden">
+              <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16"></div>
+              <div className="relative z-10">
+                <h2 className="text-3xl font-black tracking-tight">Schedule a Meeting</h2>
+                <p className="text-blue-100 text-[10px] font-black uppercase tracking-widest mt-1">Create a new meeting and notify all students</p>
+              </div>
+              <button onClick={() => setShowScheduleModal(false)} className="p-3 bg-white/10 hover:bg-white/20 rounded-2xl transition-all relative z-10">
+                <X size={24} />
+              </button>
+            </div>
+            <form onSubmit={handleScheduleMeeting}>
+              <div className="p-10 space-y-8 max-h-[60vh] overflow-y-auto">
+                <div className="space-y-2">
+                    <label className="text-[10px] font-black text-indigo-900 uppercase tracking-widest ml-1">Meeting Title</label>
+                    <input type="text" required value={newMeetingTitle} onChange={e => setNewMeetingTitle(e.target.value)} className="w-full px-6 py-4 rounded-2xl bg-slate-50 border-2 border-transparent focus:bg-white focus:border-indigo-600 outline-none font-bold text-slate-900 transition-all shadow-inner" placeholder="Meeting Title" />
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                      <label className="text-[10px] font-black text-indigo-900 uppercase tracking-widest ml-1">Meeting Date</label>
+                      <input type="date" required value={newMeetingDate} onChange={e => setNewMeetingDate(e.target.value)} className="w-full px-6 py-4 rounded-2xl bg-slate-50 border-2 border-transparent focus:bg-white focus:border-indigo-600 outline-none font-bold text-slate-900 transition-all shadow-inner" />
+                  </div>
+                  <div className="space-y-2">
+                      <label className="text-[10px] font-black text-indigo-900 uppercase tracking-widest ml-1">Meeting Time</label>
+                      <input type="time" required value={newMeetingTime} onChange={e => setNewMeetingTime(e.target.value)} className="w-full px-6 py-4 rounded-2xl bg-slate-50 border-2 border-transparent focus:bg-white focus:border-indigo-600 outline-none font-bold text-slate-900 transition-all shadow-inner" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-10 bg-slate-50 border-t border-slate-100 flex justify-end">
+                <button 
+                  type="submit"
+                  className="px-10 py-5 bg-indigo-950 text-white font-black text-xs uppercase tracking-widest rounded-2xl hover:bg-blue-600 transition-all active:scale-95 shadow-lg"
+                >
+                  Schedule Meeting
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-10">
         <div className="bg-gradient-to-br from-indigo-900 to-indigo-950 p-10 rounded-[2.5rem] text-white relative overflow-hidden group shadow-2xl">

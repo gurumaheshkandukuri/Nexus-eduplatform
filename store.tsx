@@ -1,11 +1,10 @@
-
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
-  User, Course, Event, HostelAnnouncement, ClassroomTopic, StudentFeedback, StatusType, Meeting, AnonymousQuestion, PlatformNotification, UserRole, Enrollment, OfficeHourSlot
+  User, Course, Event, HostelAnnouncement, ClassroomTopic, StudentFeedback, StatusType, Meeting, AnonymousQuestion, PlatformNotification, UserRole, Enrollment, OfficeHourSlot, Announcement
 } from './types';
 import { auth, db } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
-import { collection, query, where, getDocs, addDoc, serverTimestamp, doc, getDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, addDoc, serverTimestamp, doc, getDoc, onSnapshot, deleteDoc, updateDoc } from 'firebase/firestore';
 
 export interface Toast {
   id: string;
@@ -18,6 +17,8 @@ interface AppContextType {
   currentUser: User | null;
   setCurrentUser: (user: User | null) => void;
   updateCurrentUser: (updates: Partial<User>) => void;
+  updateUserName: (name: string) => Promise<void>;
+  toggleReminder: (courseId: string) => void;
   currentRoute: string;
   setCurrentRoute: (route: string) => void;
   isCalendarOpen: boolean;
@@ -27,11 +28,13 @@ interface AppContextType {
   courses: Course[];
   addCourse: (course: Course) => void;
   events: Event[];
-  addEvent: (event: Event) => void;
+  addEvent: (event: Omit<Event, 'id'>) => Promise<void>;
+  removeEvent: (eventId: string) => Promise<void>;
   enrollments: Enrollment[];
-  addEnrollment: (enrollment: Omit<Enrollment, 'id' | 'timestamp'>) => void;
+  addEnrollment: (enrollment: Omit<Enrollment, 'id' | 'timestamp'>) => Promise<void>;
   hostelAnnouncements: HostelAnnouncement[];
   addHostelAnnouncement: (ann: HostelAnnouncement) => void;
+  announcements: Announcement[];
   topics: ClassroomTopic[];
   updateTopic: (topic: ClassroomTopic) => void;
   feedbacks: StudentFeedback[];
@@ -65,6 +68,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [courses, setCourses] = useState<Course[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
   const [hostelAnnouncements, setHostelAnnouncements] = useState<HostelAnnouncement[]>([]);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [topics, setTopics] = useState<ClassroomTopic[]>([]);
   const [feedbacks, setFeedbacks] = useState<StudentFeedback[]>([]);
   const [questions, setQuestions] = useState<AnonymousQuestion[]>([]);
@@ -96,6 +100,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   useEffect(() => {
+    if (currentUser?.role === UserRole.ADMIN) {
+      const enrollmentsQuery = query(collection(db, "enrollments"));
+      const unsubscribe = onSnapshot(enrollmentsQuery, (snapshot) => {
+        const enrollmentsList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Enrollment));
+        setEnrollments(enrollmentsList);
+      });
+      return () => unsubscribe();
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    const eventsQuery = query(collection(db, "events"));
+    const unsubscribe = onSnapshot(eventsQuery, (snapshot) => {
+      const eventsList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Event));
+      if (currentUser?.role === UserRole.STUDENT) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const upcomingEvents = eventsList.filter(event => {
+            try {
+                const eventDate = new Date(event.date);
+                return eventDate >= today;
+            } catch(e) {
+                return true;
+            }
+        });
+        setEvents(upcomingEvents);
+      } else {
+        setEvents(eventsList);
+      }
+    });
+    return () => unsubscribe();
+  }, [currentUser]);
+
+  useEffect(() => {
+    const announcementsQuery = query(collection(db, "announcements"));
+    const unsubscribe = onSnapshot(announcementsQuery, (snapshot) => {
+      const announcementsList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Announcement));
+      setAnnouncements(announcementsList);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const topicsQuery = query(collection(db, "topics"));
+    const unsubscribe = onSnapshot(topicsQuery, (snapshot) => {
+      const topicsList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ClassroomTopic));
+      setTopics(topicsList);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
         const userDocRef = doc(db, "users", user.uid);
@@ -108,7 +164,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             name: userData.name || user.displayName || 'Anonymous',
             email: userData.email || user.email || 'anonymous@example.com',
             role: userData.role || UserRole.STUDENT,
-            profilePicture: userData.profilePicture || user.photoURL
+            profilePicture: userData.profilePicture || user.photoURL,
+            subscriptions: userData.subscriptions || [],
+            reminders: userData.reminders || [],
           };
           setCurrentUser(normalizedUser);
 
@@ -157,33 +215,110 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateCurrentUser = (updates: Partial<User>) => setCurrentUser(prev => prev ? { ...prev, ...updates } : null);
 
+  const updateUserName = async (name: string) => {
+    if (!currentUser) return;
+    try {
+      const userDocRef = doc(db, "users", currentUser.id);
+      await updateDoc(userDocRef, { name });
+      updateCurrentUser({ name });
+      notify("Profile name updated successfully!", "success");
+    } catch (error) {
+      console.error("Error updating user name:", error);
+      notify("Failed to update profile name.", "error");
+    }
+  };
+
+  const toggleReminder = async (courseId: string) => {
+    if (!currentUser) return;
+    const currentReminders = currentUser.reminders || [];
+    const isReminderSet = currentReminders.includes(courseId);
+    const updatedReminders = isReminderSet
+      ? currentReminders.filter(id => id !== courseId)
+      : [...currentReminders, courseId];
+
+    updateCurrentUser({ reminders: updatedReminders });
+
+    try {
+      const userDocRef = doc(db, "users", currentUser.id);
+      await updateDoc(userDocRef, { reminders: updatedReminders });
+      notify(isReminderSet ? "Reminder removed" : "Reminder set!", "success");
+    } catch (error) {
+      console.error("Error updating reminders:", error);
+      notify("Failed to update reminders.", "error");
+      // Revert local state if DB update fails
+      updateCurrentUser({ reminders: currentReminders });
+    }
+  };
+
   const addCourse = (course: Course) => {
     setCourses(prev => [course, ...prev]);
     addNotification({ title: 'New Course', message: `Catalog updated: ${course.name}`, type: 'success', targetRole: UserRole.STUDENT });
   };
 
-  const addEvent = (event: Event) => {
-    setEvents(prev => [event, ...prev]);
-    addNotification({ title: 'New Campus Event', message: `${event.name} on ${event.date}`, type: 'info', targetRole: UserRole.STUDENT });
+  const addEvent = async (event: Omit<Event, 'id'>) => {
+    try {
+      const docRef = await addDoc(collection(db, "events"), event);
+      notify('Event successfully added!', 'success');
+      addNotification({ 
+        title: 'New Campus Event', 
+        message: `${event.name} on ${event.date}`,
+        type: 'info',
+        targetRole: UserRole.STUDENT 
+      });
+      addNotification({ 
+        title: 'New Campus Event', 
+        message: `${event.name} on ${event.date}`,
+        type: 'info',
+        targetRole: UserRole.EDUCATOR 
+      });
+    } catch (error) {
+      console.error("Error adding event: ", error);
+      notify('Failed to add event.', 'error');
+    }
+  };
+  
+  const removeEvent = async (eventId: string) => {
+    try {
+      await deleteDoc(doc(db, "events", eventId));
+      notify('Event successfully removed.', 'success');
+    } catch (error) {
+      console.error("Error removing event: ", error);
+      notify('Failed to remove event.', 'error');
+    }
   };
 
-  const addEnrollment = (e: Omit<Enrollment, 'id' | 'timestamp'>) => {
-    const timestamp = new Date().toISOString();
-    const newEnrollment: Enrollment = { ...e, id: Math.random().toString(36).substring(2, 9), timestamp };
-    setEnrollments(prev => [newEnrollment, ...prev]);
-    addNotification({
-      title: 'Action Required: Enrollment Logged',
-      message: `Student ${e.studentName} (${e.studentEmail}) has registered for the ${e.type}: ${e.itemName}. Check catalog availability.`,
-      type: 'success',
-      targetRole: UserRole.ADMIN
-    });
+  const addEnrollment = async (e: Omit<Enrollment, 'id' | 'timestamp'>) => {
+    try {
+      const newEnrollment: Omit<Enrollment, 'id'> = {
+        ...e,
+        timestamp: serverTimestamp(),
+      };
+      await addDoc(collection(db, "enrollments"), newEnrollment);
+
+      addNotification({
+        title: 'Action Required: Enrollment Logged',
+        message: `Student ${e.studentName} (${e.studentEmail}) has registered for the ${e.type}: ${e.itemName}. Check catalog availability.`,
+        type: 'success',
+        targetRole: UserRole.ADMIN
+      });
+
+      notify('Successfully registered for the event!', 'success');
+
+    } catch (error) {
+      console.error("Error adding enrollment: ", error);
+      notify('Failed to register for the event.', 'error');
+    }
   };
 
-  const addHostelAnnouncement = (ann: HostelAnnouncement) => setHostelAnnouncements(prev => [ann, ...prev]);
+  const addHostelAnnouncement = (ann: HostelAnnouncement) => {
+    setHostelAnnouncements(prev => [ann, ...prev]);
+    addNotification({ title: 'Bulletin Posted', message: `New update for ${ann.type} residence.`, type: 'success', targetRole: UserRole.ADMIN });
+    addNotification({ title: 'Hostel Update', message: `A new announcement for ${ann.type} residents has been posted.`, type: 'info', targetRole: UserRole.STUDENT });
+  };
 
   const updateTopic = (topic: ClassroomTopic) => {
     setTopics(prev => {
-      const idx = prev.findIndex(t => t.subject === topic.subject);
+      const idx = prev.findIndex(t => t.id === topic.id);
       if (idx > -1) {
         const next = [...prev];
         next[idx] = topic;
@@ -208,7 +343,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       const docRef = await addDoc(feedbackCollection, newFeedback);
       
-      // Only add to local state if the user is a student
       if(currentUser.role === UserRole.STUDENT) {
         setFeedbacks(prev => [...prev, { ...newFeedback, id: docRef.id, timestamp: new Date().toISOString() }]);
       }
@@ -268,14 +402,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   return (
     <AppContext.Provider value={{
-      currentUser, setCurrentUser, updateCurrentUser,
+      currentUser, setCurrentUser, updateCurrentUser, updateUserName, toggleReminder,
       currentRoute, setCurrentRoute,
       isCalendarOpen, setIsCalendarOpen,
       announcementTab, setAnnouncementTab,
       courses, addCourse,
-      events, addEvent,
+      events, addEvent, removeEvent,
       enrollments, addEnrollment,
       hostelAnnouncements, addHostelAnnouncement,
+      announcements,
       topics, updateTopic,
       feedbacks, submitFeedback,
       questions, addQuestion, toggleQuestionPriority,

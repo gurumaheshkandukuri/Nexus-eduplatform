@@ -1,10 +1,9 @@
-
 import React, { useState } from 'react';
 import { useApp } from '../../store';
-import { GraduationCap, Home, Calendar, ChevronRight, MapPin, Clock, Users, Link as LinkIcon, ExternalLink } from 'lucide-react';
+import { GraduationCap, Home, Calendar, ChevronRight, MapPin, Clock, Users, Link as LinkIcon, ExternalLink, Bell, BellRing } from 'lucide-react';
 
 const StudentAnnouncements: React.FC = () => {
-  const { currentUser, courses, hostelAnnouncements, events, addEnrollment, notify, announcementTab, setAnnouncementTab } = useApp();
+  const { currentUser, courses, hostelAnnouncements, events, addEnrollment, notify, announcementTab, setAnnouncementTab, toggleReminder } = useApp();
   const [hostelType, setHostelType] = useState<'Girls' | 'Boys'>('Girls');
 
   const handleInterested = (eventName: string) => {
@@ -43,33 +42,43 @@ const StudentAnnouncements: React.FC = () => {
 
       {announcementTab === 'Courses' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {courses.map(course => (
-            <div key={course.id} className="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-between group hover:shadow-2xl transition-all relative overflow-hidden">
-              <div className="relative z-10">
-                <div className="flex justify-between items-start mb-6">
-                  <div className={`p-4 rounded-2xl ${course.name.includes('Cisco') ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-400'} transition-colors`}>
-                    <GraduationCap size={24} />
+          {courses.map(course => {
+            const isReminderSet = currentUser?.reminders?.includes(course.id);
+            return (
+              <div key={course.id} className="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-between group hover:shadow-2xl transition-all relative overflow-hidden">
+                <div className="relative z-10">
+                  <div className="flex justify-between items-start mb-6">
+                    <div className={`p-4 rounded-2xl ${course.name.includes('Cisco') ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-400'} transition-colors`}>
+                      <GraduationCap size={24} />
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Ends</p>
+                      <p className="text-xs font-black text-indigo-950">{course.deadline}</p>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Ends</p>
-                    <p className="text-xs font-black text-indigo-950">{course.deadline}</p>
+                  <h3 className="text-xl font-black text-indigo-950 mb-3 leading-tight">{course.name}</h3>
+                  <p className="text-slate-500 font-medium mb-6 text-sm">{course.description}</p>
+                  <div className="flex items-center justify-between p-4 bg-slate-50 rounded-xl mb-4">
+                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Fees</span>
+                    <span className="text-sm font-black text-indigo-950">{course.cost}</span>
                   </div>
                 </div>
-                <h3 className="text-xl font-black text-indigo-950 mb-3 leading-tight">{course.name}</h3>
-                <p className="text-slate-500 font-medium mb-6 text-sm">{course.description}</p>
-                <div className="flex items-center justify-between p-4 bg-slate-50 rounded-xl mb-4">
-                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Fees</span>
-                  <span className="text-sm font-black text-indigo-950">{course.cost}</span>
+                <div className="flex gap-2">
+                  <button 
+                    onClick={() => handleRegisterClick(course.name, course.website)}
+                    className="flex-1 flex items-center justify-center gap-2 py-4 bg-[#1e1b4b] text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-blue-600 transition-all active:scale-95"
+                  >
+                    Go to Portal <ExternalLink size={14} />
+                  </button>
+                  <button 
+                    onClick={() => toggleReminder(course.id)}
+                    className={`p-4 rounded-xl font-black text-xs uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center gap-2 ${isReminderSet ? 'bg-green-500 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+                    {isReminderSet ? <BellRing size={14}/> : <Bell size={14} />}
+                  </button>
                 </div>
               </div>
-              <button 
-                onClick={() => handleRegisterClick(course.name, course.website)}
-                className="mt-6 flex items-center justify-center gap-2 py-4 bg-[#1e1b4b] text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-blue-600 transition-all active:scale-95"
-              >
-                Go to Portal <ExternalLink size={14} />
-              </button>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 

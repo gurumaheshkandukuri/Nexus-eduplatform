@@ -1,5 +1,4 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../store';
 import { AdminType, UserRole } from '../../types';
 import { Shield, BookOpen, Calendar, Home, Plus, Globe, X, Bell, Users, Clock, MapPin, Activity, UserPlus, ArrowRight, CheckCircle2 } from 'lucide-react';
@@ -7,7 +6,7 @@ import GlobalSearch from '../../components/GlobalSearch';
 import NotificationPanel from '../../components/NotificationPanel';
 
 const AdminDashboard: React.FC = () => {
-  const { currentUser, addCourse, addEvent, addHostelAnnouncement, events, courses, hostelAnnouncements, notifications, notify } = useApp();
+  const { currentUser, addCourse, addEvent, removeEvent, addHostelAnnouncement, events, courses, hostelAnnouncements, notifications, enrollments, notify } = useApp();
   const [adminMode, setAdminMode] = useState<AdminType | null>(null);
   const [activeTab, setActiveTab] = useState<'Events' | 'Courses' | 'Hostels' | 'Activity'>('Events');
   const [hostelSubTab, setHostelSubTab] = useState<'Girls' | 'Boys'>('Girls');
@@ -15,9 +14,17 @@ const AdminDashboard: React.FC = () => {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isNotifOpen, setIsNotifOpen] = useState(false);
 
-  // Filter relevant notifications for the Admin feed
   const adminNotifications = notifications.filter(n => n.targetRole === UserRole.ADMIN);
   const unreadCount = adminNotifications.filter(n => !n.read).length;
+
+  const eventEnrollmentCounts = useMemo(() => {
+    return enrollments.reduce((acc, enrollment) => {
+      if (enrollment.type === 'Event') {
+        acc[enrollment.itemId] = (acc[enrollment.itemId] || 0) + 1;
+      }
+      return acc;
+    }, {} as { [key: string]: number });
+  }, [enrollments]);
 
   // Form states
   const [eventForm, setEventForm] = useState({ name: '', venue: '', time: '', date: '', capacity: 100 });
@@ -29,7 +36,6 @@ const AdminDashboard: React.FC = () => {
     return () => clearInterval(timer);
   }, []);
 
-  // Pre-set hostel type when opening modal based on sub-tab
   useEffect(() => {
     if (activeTab === 'Hostels') {
       setHostelForm(prev => ({ ...prev, type: hostelSubTab }));
@@ -89,10 +95,10 @@ const AdminDashboard: React.FC = () => {
     );
   }
 
-  const handlePost = (e: React.FormEvent) => {
+  const handlePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (activeTab === 'Events') {
-      addEvent({ id: Math.random().toString(), ...eventForm });
+      await addEvent(eventForm);
       notify(`Broadcast Sent: ${eventForm.name} is now public.`, 'success');
     } else if (activeTab === 'Courses') {
       addCourse({ id: Math.random().toString(), ...courseForm });
@@ -198,8 +204,12 @@ const AdminDashboard: React.FC = () => {
               </div>
             </div>
             <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2 text-indigo-600 bg-indigo-50 px-4 py-2 rounded-2xl">
+                <Users size={16} />
+                <span className="font-black text-sm">{eventEnrollmentCounts[ev.id] || 0}</span>
+              </div>
               <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full uppercase tracking-widest">Active</span>
-              <button className="p-2 text-slate-300 hover:text-indigo-950 transition-colors"><X size={18} /></button>
+              <button onClick={() => removeEvent(ev.id)} className="p-2 text-slate-300 hover:text-indigo-950 transition-colors"><X size={18} /></button>
             </div>
           </div>
         ))}

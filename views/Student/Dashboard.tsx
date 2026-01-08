@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { useApp } from '../../store';
 import GlobalSearch from '../../components/GlobalSearch';
