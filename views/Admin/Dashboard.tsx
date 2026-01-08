@@ -17,6 +17,15 @@ const AdminDashboard: React.FC = () => {
   const adminNotifications = notifications.filter(n => n.targetRole === UserRole.ADMIN);
   const unreadCount = adminNotifications.filter(n => !n.read).length;
 
+  const courseEnrollmentCounts = useMemo(() => {
+    return enrollments.reduce((acc, enrollment) => {
+      if (enrollment.type === 'Course') {
+        acc[enrollment.itemId] = (acc[enrollment.itemId] || 0) + 1;
+      }
+      return acc;
+    }, {} as { [key: string]: number });
+  }, [enrollments]);
+
   const eventEnrollmentCounts = useMemo(() => {
     return enrollments.reduce((acc, enrollment) => {
       if (enrollment.type === 'Event') {
@@ -101,7 +110,7 @@ const AdminDashboard: React.FC = () => {
       await addEvent(eventForm);
       notify(`Broadcast Sent: ${eventForm.name} is now public.`, 'success');
     } else if (activeTab === 'Courses') {
-      addCourse({ id: Math.random().toString(), ...courseForm });
+      await addCourse(courseForm);
       notify(`Catalog Updated: ${courseForm.name} added.`, 'success');
     } else if (activeTab === 'Hostels') {
       addHostelAnnouncement({ id: Math.random().toString(), date: new Date().toLocaleDateString(), ...hostelForm });
@@ -229,6 +238,10 @@ const AdminDashboard: React.FC = () => {
               </div>
             </div>
             <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2 text-indigo-600 bg-indigo-50 px-4 py-2 rounded-2xl">
+                <Users size={16} />
+                <span className="font-black text-sm">{courseEnrollmentCounts[c.id] || 0}</span>
+              </div>
               <span className="text-[10px] font-black text-blue-600 bg-blue-50 px-3 py-1 rounded-full uppercase tracking-widest">Cataloged</span>
               <button className="p-2 text-slate-300 hover:text-indigo-950 transition-colors"><X size={18} /></button>
             </div>

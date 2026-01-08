@@ -1,3 +1,4 @@
+
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   User, Course, Event, HostelAnnouncement, ClassroomTopic, StudentFeedback, StatusType, Meeting, AnonymousQuestion, PlatformNotification, UserRole, Enrollment, OfficeHourSlot, Announcement
@@ -26,7 +27,7 @@ interface AppContextType {
   announcementTab: 'Courses' | 'Hostels' | 'Events';
   setAnnouncementTab: (tab: 'Courses' | 'Hostels' | 'Events') => void;
   courses: Course[];
-  addCourse: (course: Course) => void;
+  addCourse: (course: Omit<Course, 'id'>) => Promise<void>;
   events: Event[];
   addEvent: (event: Omit<Event, 'id'>) => Promise<void>;
   removeEvent: (eventId: string) => Promise<void>;
@@ -47,7 +48,7 @@ interface AppContextType {
   officeHourSlots: OfficeHourSlot[];
   approveOfficeHour: (id: string) => void;
   notifications: PlatformNotification[];
-  addNotification: (notif: Omit<PlatformNotification, 'id' | 'timestamp' | 'read'>) => void;
+  addNotification: (notif: Omit<PlatformNotification, 'id' | 'timestamp' | 'read'>) => Promise<void>;
   markNotificationsRead: () => void;
   toasts: Toast[];
   notify: (message: string, type?: 'success' | 'info' | 'error', targetRole?: UserRole) => void;
@@ -109,6 +110,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return () => unsubscribe();
     }
   }, [currentUser]);
+
+  useEffect(() => {
+    const notificationsQuery = query(collection(db, "notifications"));
+    const unsubscribe = onSnapshot(notificationsQuery, (snapshot) => {
+      const notificationsList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as PlatformNotification));
+      setNotifications(notificationsList);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const coursesQuery = query(collection(db, "courses"));
+    const unsubscribe = onSnapshot(coursesQuery, (snapshot) => {
+      const coursesList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Course));
+      setCourses(coursesList);
+    });
+    return () => unsubscribe();
+  }, []);
 
   useEffect(() => {
     const eventsQuery = query(collection(db, "events"));
@@ -201,14 +220,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const removeToast = (id: string) => setToasts(prev => prev.filter(t => t.id !== id));
 
-  const addNotification = (notif: Omit<PlatformNotification, 'id' | 'timestamp' | 'read'>) => {
-    const newNotification = {
-      ...notif,
-      id: Math.random().toString(36).substring(2, 9),
-      timestamp: new Date().toISOString(),
-      read: false
-    };
-    setNotifications(prev => [newNotification, ...prev]);
+  const addNotification = async (notif: Omit<PlatformNotification, 'id' | 'timestamp' | 'read'>) => {
+    try {
+      await addDoc(collection(db, "notifications"), {
+        ...notif,
+        timestamp: serverTimestamp(),
+        read: false,
+      });
+    } catch (error) {
+      console.error("Error adding notification: ", error);
+      notify('Failed to add notification.', 'error');
+    }
   };
 
   const markNotificationsRead = () => setNotifications(prev => prev.map(n => ({ ...n, read: true })));
@@ -244,15 +266,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notify(isReminderSet ? "Reminder removed" : "Reminder set!", "success");
     } catch (error) {
       console.error("Error updating reminders:", error);
-      notify("Failed to update reminders.", "error");
       // Revert local state if DB update fails
       updateCurrentUser({ reminders: currentReminders });
     }
   };
 
-  const addCourse = (course: Course) => {
-    setCourses(prev => [course, ...prev]);
-    addNotification({ title: 'New Course', message: `Catalog updated: ${course.name}`, type: 'success', targetRole: UserRole.STUDENT });
+  const addCourse = async (course: Omit<Course, 'id'>) => {
+    try {
+      const docRef = await addDoc(collection(db, "courses"), course);
+      notify('Course successfully added!', 'success');
+      addNotification({ 
+        title: 'New Course', 
+        message: `Catalog updated: ${course.name}`,
+        type: 'info',
+        targetRole: UserRole.STUDENT 
+      });
+    } catch (error) {
+      console.error("Error adding course: ", error);
+      notify('Failed to add course.', 'error');
+    }
   };
 
   const addEvent = async (event: Omit<Event, 'id'>) => {
@@ -291,7 +323,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const newEnrollment: Omit<Enrollment, 'id'> = {
         ...e,
-        timestamp: serverTimestamp(),
+        timestamp: new Date().toISOString(),
       };
       await addDoc(collection(db, "enrollments"), newEnrollment);
 

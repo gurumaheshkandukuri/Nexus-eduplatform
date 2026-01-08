@@ -17,6 +17,7 @@ import Logo from './components/Logo';
 import { UserRole } from './types';
 import { LogOut, BookOpen, Bell, Video, Shield, User as UserIcon, LayoutGrid, DoorOpen, ChevronRight, Sparkles, Menu, X } from 'lucide-react';
 import ProfileModal from './components/ProfileModal';
+import { requestForToken } from './utils/notifications';
 
 const WalkingPerson: React.FC<{ isActive: boolean }> = ({ isActive }) => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" className={`walking-person-svg ${isActive ? 'walking-active' : ''}`}>
@@ -40,6 +41,10 @@ const Main: React.FC = () => {
   useEffect(() => {
     const timer = setTimeout(() => setShowSplash(false), 3000);
     return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    requestForToken();
   }, []);
 
   const calendarEvents = useMemo(() => {
